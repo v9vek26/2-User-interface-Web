@@ -43,7 +43,7 @@ export function MemoryDetail({ token, memory, user, partnerName, onClose, onEdit
         {currentPhoto ? <>
           <SecureImage key={`backdrop-${photoIndex}-${currentPhoto.url}`} token={token} source={currentPhoto.url} className="olv-memory-cinema-backdrop" alt="" aria-hidden="true" />
           <div className="olv-memory-cinema-shade" />
-          <SecureImage key={`photo-${photoIndex}-${currentPhoto.url}`} token={token} source={currentPhoto.url} className="olv-memory-cinema-photo" alt={currentPhoto.caption ?? memory.title} fallback={<div className="olv-memory-cinema-empty"><span>♡</span><p>Private photo unavailable.</p></div>} />
+          <SecureImage key={`photo-${photoIndex}-${currentPhoto.url}`} token={token} source={currentPhoto.url} className="olv-memory-cinema-photo" alt={currentPhoto.caption ?? memory.title} fallback={<div className="olv-memory-cinema-empty"><span>♡</span><p>Photo unavailable right now.</p></div>} />
           <div className="olv-memory-cinema-caption"><span>{currentPhoto.caption || 'A frame from us'}</span>{photoLabel && <b>{photoLabel}</b>}</div>
           {memory.photos.length > 1 && <><button className="olv-memory-arrow is-left" type="button" aria-label="Previous photo" onClick={() => setPhotoIndex((value) => (value - 1 + memory.photos.length) % memory.photos.length)}>‹</button><button className="olv-memory-arrow is-right" type="button" aria-label="Next photo" onClick={() => setPhotoIndex((value) => (value + 1) % memory.photos.length)}>›</button></>}
         </> : <div className="olv-memory-cinema-empty"><span>♡</span><p>No photo needed. Some moments live better in words.</p></div>}

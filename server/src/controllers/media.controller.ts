@@ -1,7 +1,9 @@
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { AppError } from '../lib/app-error.js';
+import { JournalEntryModel } from '../models/journal.model.js';
 import { MediaAssetModel } from '../models/media-asset.model.js';
+import { MemoryModel } from '../models/memory.model.js';
 import {
   deleteMediaAssets,
   deleteStoredMedia,
@@ -180,7 +182,32 @@ function parseRange(rangeHeader: string | undefined, size: number): { start: num
 export async function getMedia(req: Request, res: Response): Promise<void> {
   const id = objectIdSchema.parse(req.params.id);
   const asset = await MediaAssetModel.findOne({ _id: id, coupleId: req.auth!.coupleId }).select('+storageKey');
-  if (!asset || (asset.visibility === 'private' && asset.createdBy.toString() !== req.auth!.userId)) throw new AppError(404, 'Media not found.');
+  if (!asset) throw new AppError(404, 'Media not found.');
+
+  if (asset.visibility === 'private' && asset.createdBy.toString() !== req.auth!.userId) {
+    // A shared memory/journal is the source of truth for the partner's access.
+    // This also repairs older records whose media visibility was saved as private
+    // even though the containing entry was later changed to shared.
+    const reference = `media:${id.toString()}`;
+    const sharedReference = asset.scope === 'memory'
+      ? await MemoryModel.exists({
+        coupleId: req.auth!.coupleId,
+        $and: [
+          { $or: [{ visibility: 'shared' }, { visibility: { $exists: false } }] },
+          { $or: [{ 'photos.url': reference }, { videoUrl: reference }] },
+        ],
+      })
+      : asset.scope === 'journal'
+        ? await JournalEntryModel.exists({
+          coupleId: req.auth!.coupleId,
+          $and: [
+            { $or: [{ visibility: 'shared' }, { visibility: { $exists: false } }] },
+            { $or: [{ 'photos.url': reference }, { voiceNoteUrl: reference }] },
+          ],
+        })
+        : null;
+    if (!sharedReference) throw new AppError(404, 'Media not found.');
+  }
 
   const range = parseRange(req.headers.range, asset.size);
   res.setHeader('Cache-Control', 'private, no-store, max-age=0');
