@@ -15,6 +15,7 @@ import { PinterestPage } from './components/pages/PinterestPage';
 import { UniversePage } from './components/pages/UniversePage';
 import { MagicPage } from './components/pages/MagicPage';
 import { getCurrentUser, getHealth, login, logout, registerAccount, type AuthenticatedUser } from './lib/api';
+import { clearAuthToken, readAuthToken, writeAuthToken } from './lib/auth-storage';
 import { usePathname } from './lib/router';
 import { applyExperiencePreferences, applyTheme, isThemeName, readStoredExperiencePreferences, readStoredTheme } from './lib/theme';
 
@@ -23,7 +24,7 @@ const featureRoutes = ['surprises', 'important-dates', 'bucket-list', 'songs', '
 export default function App() {
   const [apiAvailable, setApiAvailable] = useState(false);
   const [user, setUser] = useState<AuthenticatedUser | null>(null);
-  const [token, setToken] = useState<string | null>(() => localStorage.getItem('anvivv_token'));
+  const [token, setToken] = useState<string | null>(() => readAuthToken());
   const [pathname, navigate] = usePathname();
 
   useEffect(() => {
@@ -66,7 +67,7 @@ export default function App() {
         applyExperiencePreferences(currentUser.preferences);
       })
       .catch(() => {
-        localStorage.removeItem('anvivv_token');
+        clearAuthToken();
         if (active) {
           setToken(null);
           setUser(null);
@@ -78,7 +79,7 @@ export default function App() {
   async function handleLogin(email: string, password: string): Promise<void> {
     const result = await login(email, password);
     const verified = await getCurrentUser(result.token);
-    localStorage.setItem('anvivv_token', result.token);
+    writeAuthToken(result.token);
     setToken(result.token);
     setUser(verified);
     navigate('/');
@@ -86,7 +87,7 @@ export default function App() {
 
   async function handleRegister(name: string, email: string, password: string, inviteCode: string): Promise<void> {
     const result = await registerAccount(name, email, password, inviteCode);
-    localStorage.setItem('anvivv_token', result.token);
+    writeAuthToken(result.token);
     setToken(result.token);
     setUser(result.user);
     navigate('/');
@@ -94,7 +95,7 @@ export default function App() {
 
   async function handleLogout(): Promise<void> {
     if (token) await logout(token).catch(() => undefined);
-    localStorage.removeItem('anvivv_token');
+    clearAuthToken();
     sessionStorage.clear();
     setToken(null);
     setUser(null);

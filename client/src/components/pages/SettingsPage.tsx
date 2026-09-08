@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AuthenticatedUser } from '../../lib/api';
 import { changePassword, deleteEntireWorld, deleteMedia, deleteMyAccount, disableChatLock, exportMyData, getSessions, getSettings, logoutAll, mediaReference, revokeSession, setChatLock, updateSettings, uploadProfileMedia, type AppSettings, type AuthSession } from '../../lib/api';
+import { clearAuthToken } from '../../lib/auth-storage';
 import { applyExperiencePreferences, applyTheme, isThemeName, normalizeExperiencePreferences, readStoredExperiencePreferences, readStoredTheme, themePresets, type CardStyle, type ChatWallpaper, type DecorationLevel, type ExperiencePreferences, type MotionLevel, type ThemeName } from '../../lib/theme';
 import { Avatar } from '../Avatar';
 
@@ -199,7 +200,7 @@ export function SettingsPage({ user, token, onNavigate }: { user: AuthenticatedU
     if (!window.confirm('Permanently delete your account and the content you created? This cannot be undone.')) return;
     try {
       await deleteMyAccount(token, dangerPassword, 'DELETE MY ACCOUNT');
-      localStorage.removeItem('anvivv_token'); sessionStorage.clear(); window.location.assign('/');
+      clearAuthToken(); sessionStorage.clear(); window.location.assign('/');
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to delete your account.'); }
   }
 
@@ -210,7 +211,7 @@ export function SettingsPage({ user, token, onNavigate }: { user: AuthenticatedU
     if (!window.confirm('Permanently delete BOTH accounts, all memories, chat, journal, media and relationship data? This cannot be undone.')) return;
     try {
       await deleteEntireWorld(token, dangerPassword, 'DELETE OUR WORLD');
-      localStorage.removeItem('anvivv_token'); sessionStorage.clear(); window.location.assign('/');
+      clearAuthToken(); sessionStorage.clear(); window.location.assign('/');
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to delete the relationship space.'); }
   }
 
@@ -220,7 +221,7 @@ export function SettingsPage({ user, token, onNavigate }: { user: AuthenticatedU
     setError('');
     try {
       await logoutAll(token);
-      localStorage.removeItem('anvivv_token');
+      clearAuthToken();
       sessionStorage.clear();
       window.location.assign('/');
     } catch (cause) {
