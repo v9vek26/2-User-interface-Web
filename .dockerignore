@@ -1,0 +1,9 @@
+node_modules
+client/node_modules
+server/node_modules
+.git
+.env
+server/.env
+server/uploads
+*.zip
+npm-debug.log*

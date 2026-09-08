@@ -1,0 +1,3 @@
+export function SummaryCard({ title, description, icon, imageUrl }: { title: string; description: string; icon: string; imageUrl?: string | null }) {
+  return <section className="olv-card olv-card-hover h-full overflow-hidden">{imageUrl && <img alt="" className="h-28 w-full object-cover" src={imageUrl}/>}<div className="p-5"><span className="grid h-9 w-9 place-items-center rounded-xl bg-[var(--accent-soft)] text-lg text-[var(--accent)]">{icon}</span><h3 className="mt-3 font-semibold text-[var(--ink)]">{title}</h3><p className="mt-2 text-sm leading-6 text-[var(--muted)]">{description}</p></div></section>;
+}

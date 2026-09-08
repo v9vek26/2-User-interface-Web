@@ -1,0 +1,33 @@
+services:
+  - type: web
+    name: anvivv-our-little-world
+    runtime: node
+    plan: free
+    buildCommand: npm ci --include=dev && VITE_API_URL=/api/v1 npm run build
+    startCommand: npm --workspace server run start
+    healthCheckPath: /api/v1/health
+    autoDeploy: false
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: CLIENT_ORIGIN
+        sync: false
+      - key: MONGODB_URI
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: JWT_EXPIRES_IN
+        value: 7d
+      - key: JWT_ISSUER
+        value: our-little-world-api
+      - key: JWT_AUDIENCE
+        value: our-little-world-client
+      - key: COUPLE_INVITE_CODE
+        sync: false
+      - key: BCRYPT_SALT_ROUNDS
+        value: 12
+      - key: MEDIA_STORAGE_DRIVER
+        value: gridfs
+      - key: MEDIA_GRIDFS_BUCKET
+        value: anvivv_media
+      # Pinterest stays disabled until all four credentials are added together.

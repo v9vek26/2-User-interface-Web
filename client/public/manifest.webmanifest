@@ -1,0 +1,17 @@
+{
+  "name": "ANVIVV \u2665 \u2014 Our Little World",
+  "short_name": "ANVIVV \u2665",
+  "description": "A private little universe for two.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#fff8fa",
+  "theme_color": "#c95176",
+  "icons": [],
+  "scope": "/",
+  "orientation": "any",
+  "categories": [
+    "lifestyle",
+    "social"
+  ],
+  "prefer_related_applications": false
+}

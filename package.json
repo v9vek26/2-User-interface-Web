@@ -1,0 +1,19 @@
+{
+  "name": "our-little-world",
+  "version": "0.2.0",
+  "private": true,
+  "workspaces": [
+    "client",
+    "server"
+  ],
+  "scripts": {
+    "dev": "concurrently \"npm --workspace client run dev\" \"npm --workspace server run dev\"",
+    "build": "npm --workspace client run build && npm --workspace server run build",
+    "typecheck": "npm --workspace client run typecheck && npm --workspace server run typecheck",
+    "verify:core": "npm run typecheck && npm --workspace server run build",
+    "secrets:generate": "node scripts/generate-production-secrets.cjs"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
