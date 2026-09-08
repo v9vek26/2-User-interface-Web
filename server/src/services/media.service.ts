@@ -98,10 +98,10 @@ export function openStoredMediaStream(
   const driver = storageDriver ?? 'local';
   if (driver === 'gridfs') {
     const bucket = gridFsBucket();
-    return bucket.openDownloadStream(gridFsObjectId(storageKey), {
-      start: options?.start,
-      end: options?.endExclusive,
-    });
+    const range = options?.start !== undefined || options?.endExclusive !== undefined
+      ? { start: options?.start, end: options?.endExclusive }
+      : undefined;
+    return bucket.openDownloadStream(gridFsObjectId(storageKey), range);
   }
 
   const streamOptions: { start?: number; end?: number } = {};
