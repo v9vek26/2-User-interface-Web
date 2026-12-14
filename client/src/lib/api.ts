@@ -345,6 +345,10 @@ export type FeatureItem = {
 export async function getFeatures(token: string, type: string): Promise<{ items: FeatureItem[] }> {
   return readResponse(await fetch(`${apiBaseUrl}/features/${type}`, { headers: authHeaders(token) }));
 }
+export async function getChatChanges(token: string, since?: string): Promise<{ items: FeatureItem[]; ids?: string[]; syncedAt: string }> {
+  const query = since ? `?since=${encodeURIComponent(since)}` : '';
+  return readResponse(await fetch(`${apiBaseUrl}/features/chat${query}`, { headers: authHeaders(token) }));
+}
 export async function createFeature(token: string, type: string, title: string, payload: Record<string, any> = {}, visibility: 'private' | 'shared' = 'shared', unlockAt: string | null = null): Promise<FeatureItem> {
   return (await readResponse<{ item: FeatureItem }>(await fetch(`${apiBaseUrl}/features/${type}`, { method: 'POST', headers: jsonHeaders(token), body: JSON.stringify({ title, payload, visibility, unlockAt }) }))).item;
 }

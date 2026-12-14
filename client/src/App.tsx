@@ -35,19 +35,27 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
+    let timer = 0;
+    // Once a minute while healthy; retry quickly only while the server is unreachable.
     const check = async () => {
+      window.clearTimeout(timer);
+      let healthy = false;
       try {
         await getHealth();
-        if (active) setApiAvailable(true);
-      } catch {
-        if (active) setApiAvailable(false);
-      }
+        healthy = true;
+      } catch { /* shown to the user below */ }
+      if (!active) return;
+      setApiAvailable(healthy);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => { if (!document.hidden) void check(); }, healthy ? 60_000 : 5_000);
     };
+    const resume = () => { if (!document.hidden) void check(); };
+    document.addEventListener('visibilitychange', resume);
     void check();
-    const timer = window.setInterval(() => void check(), 4_000);
     return () => {
       active = false;
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', resume);
     };
   }, []);
 

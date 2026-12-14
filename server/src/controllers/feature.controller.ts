@@ -20,6 +20,8 @@ const featureSchema = z.object({
   unlockAt: z.string().datetime().nullable().optional(),
 });
 
+const sinceSchema = z.string().datetime().optional();
+
 function ensureType(type: string): asserts type is (typeof allowed)[number] {
   if (!allowed.includes(type as (typeof allowed)[number])) throw new AppError(400, 'Unsupported feature.');
 }
@@ -99,13 +101,23 @@ export async function listFeatures(req: Request, res: Response): Promise<void> {
   ensureType(type);
   if (type === 'chat') await assertChatUnlocked(req);
   const now = new Date();
-  const items = await FeatureItemModel.find({
+  const filter = {
     coupleId: req.auth!.coupleId,
     type,
-    $or: [{ visibility: 'shared' }, { createdBy: req.auth!.userId }],
-  }).sort({ createdAt: type === 'chat' ? 1 : -1 });
+    $or: [{ visibility: 'shared' as const }, { createdBy: req.auth!.userId }],
+  };
+  // Chat is polled often, so a client can ask only for what changed. The full
+  // list of ids comes with it, which is how deleted messages are noticed.
+  const since = type === 'chat' ? sinceSchema.parse(req.query.since) : undefined;
+  const items = await FeatureItemModel.find(since ? { ...filter, updatedAt: { $gte: new Date(since) } } : filter)
+    .sort({ createdAt: type === 'chat' ? 1 : -1 });
+  const ids = since ? (await FeatureItemModel.find(filter).select('_id').lean()).map((item) => item._id.toString()) : undefined;
 
-  res.json({ items: items.map((item) => serializeFeature(item as FeatureLike, now, req.auth!.userId)) });
+  res.json({
+    items: items.map((item) => serializeFeature(item as FeatureLike, now, req.auth!.userId)),
+    ids,
+    syncedAt: now.toISOString(),
+  });
 }
 
 export async function createFeature(req: Request, res: Response): Promise<void> {
@@ -299,6 +311,8 @@ export async function markChatRead(req: Request, res: Response): Promise<void> {
       type: 'chat',
       visibility: 'shared',
       createdBy: { $ne: req.auth!.userId },
+      // Leave already-read messages untouched so they are not re-sent as changes.
+      'payload.readBy': { $ne: req.auth!.userId },
     },
     { $addToSet: { 'payload.readBy': req.auth!.userId } },
   );

@@ -5,7 +5,6 @@ import {
   deleteMedia,
   getChatMedia,
   getChatPresence,
-  getFeatures,
   getMediaBlob,
   getSettings,
   markChatRead,
@@ -18,6 +17,8 @@ import {
   type ChatMedia,
   type FeatureItem,
 } from '../../lib/api';
+import { createChatSync } from '../../lib/chat-sync';
+import { pollWhileVisible } from '../../lib/poll';
 import { CHAT_LOCKED_EVENT, clearChatUnlock, readChatUnlock } from '../../lib/chat-unlock';
 import { Avatar } from '../Avatar';
 
@@ -200,6 +201,7 @@ export function ChatPage({ user, token, onNavigate }: { user: AuthenticatedUser;
   const [unlock, setUnlock] = useState('');
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
+  const chatSync = useMemo(() => createChatSync(token), [token]);
   const bottom = useRef<HTMLDivElement>(null);
   const selectedFilesRef = useRef<SelectedFile[]>([]);
   const galleryInput = useRef<HTMLInputElement>(null);
@@ -267,7 +269,9 @@ export function ChatPage({ user, token, onNavigate }: { user: AuthenticatedUser;
 
   async function load(): Promise<void> {
     try {
-      const loaded = (await getFeatures(token, 'chat')).items;
+      const loaded = await chatSync.pull();
+      setError('');
+      if (!loaded) return;
       const hasUnreadPartnerMessages = loaded.some((item) => item.payload?.sender !== user.id && !(Array.isArray(item.payload?.readBy) && item.payload.readBy.includes(user.id)));
       if (hasUnreadPartnerMessages) {
         await markChatRead(token);
@@ -276,7 +280,6 @@ export function ChatPage({ user, token, onNavigate }: { user: AuthenticatedUser;
           payload: { ...item.payload, readBy: [...new Set([...(Array.isArray(item.payload?.readBy) ? item.payload.readBy : []), user.id])] },
         } : item));
       } else setMessages(loaded);
-      setError('');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to load chat.');
     }
@@ -296,9 +299,9 @@ export function ChatPage({ user, token, onNavigate }: { user: AuthenticatedUser;
 
   useEffect(() => {
     if (lockState !== 'unlocked') return;
-    void load();
-    const timer = window.setInterval(() => void load(), 4_000);
-    return () => window.clearInterval(timer);
+    // Start from a full copy each time the chat is opened or unlocked.
+    chatSync.reset();
+    return pollWhileVisible(() => void load(), 4_000);
   }, [token, lockState]);
 
   useEffect(() => {
@@ -310,11 +313,10 @@ export function ChatPage({ user, token, onNavigate }: { user: AuthenticatedUser;
         if (active) setPartnerPresence({ online: presence.online, typing: presence.typing, lastSeenAt: presence.lastSeenAt });
       } catch { /* chat messages surface connection errors separately */ }
     };
-    void refresh();
-    const timer = window.setInterval(() => void refresh(), 3_000);
+    const stop = pollWhileVisible(() => void refresh(), 3_000);
     return () => {
       active = false;
-      window.clearInterval(timer);
+      stop();
       void updateChatPresence(token, false).catch(() => undefined);
     };
   }, [token, lockState]);
