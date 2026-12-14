@@ -61,18 +61,18 @@ export async function universeOverview(req: Request, res: Response): Promise<voi
   const coupleId = req.auth!.coupleId;
   const userId = req.auth!.userId;
   const now = new Date();
-  const visibleFeatures = { coupleId, $or: [{ visibility: 'shared' }, { createdBy: userId }] };
+  const visibleFeatures = { coupleId, $or: [{ visibility: 'shared' as const }, { createdBy: userId }] };
 
   const [couple, memories, journals, features] = await Promise.all([
     CoupleModel.findById(coupleId).select('relationshipStartDate').lean(),
     MemoryModel.find(visibleMemoryFilter(coupleId, userId)).sort({ date: -1 }).limit(80).lean(),
-    JournalEntryModel.find({ coupleId, $or: [{ visibility: 'shared' }, { createdBy: userId }] }).sort({ date: -1 }).limit(60).lean(),
+    JournalEntryModel.find({ coupleId, $or: [{ visibility: 'shared' as const }, { createdBy: userId }] }).sort({ date: -1 }).limit(60).lean(),
     FeatureItemModel.find({ ...visibleFeatures, type: { $in: FEATURE_TYPES } }).sort({ createdAt: -1 }).limit(260).lean(),
   ]);
 
   const [memoryCount, journalCount, ...featureCounts] = await Promise.all([
     MemoryModel.countDocuments(visibleMemoryFilter(coupleId, userId)),
-    JournalEntryModel.countDocuments({ coupleId, $or: [{ visibility: 'shared' }, { createdBy: userId }] }),
+    JournalEntryModel.countDocuments({ coupleId, $or: [{ visibility: 'shared' as const }, { createdBy: userId }] }),
     ...FEATURE_TYPES.map((type) => FeatureItemModel.countDocuments({ ...visibleFeatures, type })),
   ]);
   const featureCountMap = Object.fromEntries(FEATURE_TYPES.map((type, index) => [type, featureCounts[index] ?? 0])) as Record<(typeof FEATURE_TYPES)[number], number>;

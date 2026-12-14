@@ -118,7 +118,7 @@ export async function register(request: Request, response: Response): Promise<vo
   const reservedCouple = await CoupleModel.findOneAndUpdate(
     { _id: couple._id, 'memberIds.1': { $exists: false } },
     { $push: { memberIds: userId } },
-    { new: true },
+    { returnDocument: 'after' },
   );
 
   if (!reservedCouple) {
@@ -156,45 +156,43 @@ export async function register(request: Request, response: Response): Promise<vo
   }
 }
 
-const forgotPasswordSchema = z.object({ email: z.string().trim().email().max(254).transform((email) => email.toLowerCase()) });
-const resetPasswordSchema = z.object({ token: z.string().min(20), password: passwordSchema });
+const recoveryCodeRequestSchema = z.object({ currentPassword: z.string().min(1).max(128) });
+const resetPasswordSchema = z.object({
+  email: z.string().trim().email().max(254).transform((email) => email.toLowerCase()),
+  recoveryCode: z.string().min(1).max(80),
+  password: passwordSchema,
+});
 
-export async function forgotPassword(request: Request, response: Response): Promise<void> {
-  const input = forgotPasswordSchema.parse(request.body);
-  const user = await UserModel.findOne({ email: input.email }).select('+passwordResetTokenHash +passwordResetExpiresAt');
-  // Always return the same public response to avoid account enumeration.
-  if (!user) {
-    response.status(200).json({ message: 'If that email exists, a reset link has been prepared.' });
-    return;
-  }
+// Ignore spacing, dashes and letter case so a hand-copied code still works.
+function recoveryCodeFingerprint(code: string): string {
+  return createHash('sha256').update(code.replace(/[^a-z0-9]/gi, '').toLowerCase()).digest('hex');
+}
 
-  const token = randomBytes(32).toString('hex');
-  user.passwordResetTokenHash = createHash('sha256').update(token).digest('hex');
-  user.passwordResetExpiresAt = new Date(Date.now() + 15 * 60 * 1000);
+export async function createRecoveryCode(request: Request, response: Response): Promise<void> {
+  const input = recoveryCodeRequestSchema.parse(request.body);
+  const user = await UserModel.findById(request.auth!.userId).select('+passwordHash');
+  if (!user) throw new AppError(404, 'Your account is not available.');
+  if (!(await bcrypt.compare(input.currentPassword, user.passwordHash))) throw new AppError(403, 'Current password is incorrect.');
+
+  const recoveryCode = randomBytes(16).toString('hex').match(/.{4}/g)!.join('-');
+  user.recoveryCodeHash = recoveryCodeFingerprint(recoveryCode);
   await user.save();
-  response.status(200).json({
-    message: 'If that email exists, a reset link has been prepared.',
-    resetToken: env.NODE_ENV === 'development' ? token : undefined,
-  });
+  response.status(201).json({ recoveryCode });
 }
 
 export async function resetPassword(request: Request, response: Response): Promise<void> {
   const input = resetPasswordSchema.parse(request.body);
-  const hash = createHash('sha256').update(input.token).digest('hex');
-  const user = await UserModel.findOne({
-    passwordResetTokenHash: hash,
-    passwordResetExpiresAt: { $gt: new Date() },
-  }).select('+passwordResetTokenHash +passwordResetExpiresAt');
+  const passwordHash = await bcrypt.hash(input.password, env.BCRYPT_SALT_ROUNDS);
 
-  if (!user) throw new AppError(400, 'This password reset link is invalid or expired.');
+  // Single atomic update, so a code can only ever be used once.
+  const user = await UserModel.findOneAndUpdate(
+    { email: input.email, recoveryCodeHash: recoveryCodeFingerprint(input.recoveryCode) },
+    { $set: { passwordHash, recoveryCodeHash: null }, $inc: { tokenVersion: 1 } },
+  );
+  if (!user) throw new AppError(400, 'That email and recovery code do not match.');
 
-  user.passwordHash = await bcrypt.hash(input.password, env.BCRYPT_SALT_ROUNDS);
-  user.passwordResetTokenHash = null;
-  user.passwordResetExpiresAt = null;
-  user.tokenVersion = (user.tokenVersion ?? 0) + 1;
-  await user.save();
   await AuthSessionModel.deleteMany({ userId: user._id });
-  response.status(200).json({ message: 'Password reset successfully. All previous sessions were signed out.' });
+  response.status(200).json({ message: 'Password reset. Log in, then create a new recovery code in Settings.' });
 }
 
 
@@ -209,17 +207,16 @@ export async function changePassword(request: Request, response: Response): Prom
   if (!user) throw new AppError(404, 'Your account is not available.');
 
   const matches = await bcrypt.compare(input.currentPassword, user.passwordHash);
-  if (!matches) throw new AppError(401, 'Current password is incorrect.');
+  if (!matches) throw new AppError(403, 'Current password is incorrect.');
 
   const samePassword = await bcrypt.compare(input.newPassword, user.passwordHash);
   if (samePassword) throw new AppError(400, 'Choose a new password different from your current password.');
 
   user.passwordHash = await bcrypt.hash(input.newPassword, env.BCRYPT_SALT_ROUNDS);
-  user.passwordResetTokenHash = null;
-  user.passwordResetExpiresAt = null;
+  user.recoveryCodeHash = null;
   await user.save();
   await AuthSessionModel.deleteMany({ userId: user._id, sessionId: { $ne: request.auth!.token.sid } });
-  response.status(200).json({ message: 'Password changed successfully. Other devices were signed out.' });
+  response.status(200).json({ message: 'Password changed. Other devices were signed out. Create a new recovery code.' });
 }
 
 export async function login(request: Request, response: Response): Promise<void> {
@@ -266,7 +263,7 @@ export async function logoutAll(request: Request, response: Response): Promise<v
   const user = await UserModel.findByIdAndUpdate(
     request.auth!.userId,
     { $inc: { tokenVersion: 1 } },
-    { new: true },
+    { returnDocument: 'after' },
   );
   if (!user) throw new AppError(404, 'Your account is not available.');
   await AuthSessionModel.deleteMany({ userId: user._id });

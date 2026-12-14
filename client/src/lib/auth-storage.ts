@@ -1,3 +1,5 @@
+import { clearChatUnlock } from './chat-unlock';
+
 const AUTH_TOKEN_KEY = 'anvivv_token';
 
 // Keep the access token in sessionStorage so two accounts can be open in
@@ -17,6 +19,7 @@ export function writeAuthToken(token: string): void {
 }
 
 export function clearAuthToken(): void {
+  clearChatUnlock();
   sessionStorage.removeItem(AUTH_TOKEN_KEY);
   localStorage.removeItem(AUTH_TOKEN_KEY);
 }

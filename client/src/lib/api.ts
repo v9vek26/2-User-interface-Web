@@ -1,3 +1,5 @@
+import { CHAT_LOCKED_EVENT, clearChatUnlock, readChatUnlock, writeChatUnlock } from './chat-unlock';
+
 const apiBaseUrl = import.meta.env.VITE_API_URL ?? (import.meta.env.PROD ? '/api/v1' : 'http://localhost:5000/api/v1');
 
 export type HealthResponse = { status: 'ok' | 'degraded'; service: string; database?: string; mediaStorage?: string; timestamp: string };
@@ -94,12 +96,19 @@ type AuthResponse = { token: string; user: AuthenticatedUser };
 
 async function readResponse<T>(response: Response): Promise<T> {
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(body.message ?? 'Something went wrong. Please try again.');
+  if (!response.ok) {
+    if (body.code === 'CHAT_LOCKED') {
+      clearChatUnlock();
+      window.dispatchEvent(new Event(CHAT_LOCKED_EVENT));
+    }
+    throw new Error(body.message ?? 'Something went wrong. Please try again.');
+  }
   return body as T;
 }
 
-function authHeaders(token: string): HeadersInit {
-  return { Authorization: `Bearer ${token}` };
+function authHeaders(token: string): Record<string, string> {
+  const unlock = readChatUnlock();
+  return { Authorization: `Bearer ${token}`, ...(unlock ? { 'X-Chat-Unlock': unlock } : {}) };
 }
 
 function jsonHeaders(token: string): HeadersInit {
@@ -134,15 +143,15 @@ export async function changePassword(token: string, currentPassword: string, new
   }));
 }
 
-export async function forgotPassword(email: string): Promise<{ message: string; resetToken?: string }> {
-  return readResponse(await fetch(`${apiBaseUrl}/auth/forgot-password`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }),
+export async function createRecoveryCode(token: string, currentPassword: string): Promise<{ recoveryCode: string }> {
+  return readResponse(await fetch(`${apiBaseUrl}/auth/recovery-code`, {
+    method: 'POST', headers: jsonHeaders(token), body: JSON.stringify({ currentPassword }),
   }));
 }
 
-export async function resetPassword(token: string, password: string): Promise<{ message: string }> {
+export async function resetPassword(email: string, recoveryCode: string, password: string): Promise<{ message: string }> {
   return readResponse(await fetch(`${apiBaseUrl}/auth/reset-password`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, password }),
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, recoveryCode, password }),
   }));
 }
 
@@ -411,7 +420,7 @@ export type AppSettings = {
   partner: { id: string; name: string; nickname: string | null; bio: string | null; profilePhoto: string | null; role: 'owner' | 'partner' } | null;
   preferences: Record<string, unknown>;
   relationship: { relationshipStartDate: string | null; homeMessage: string | null };
-  security: { chatLockEnabled: boolean };
+  security: { chatLockEnabled: boolean; hasRecoveryCode: boolean };
 };
 export async function getSettings(token: string): Promise<AppSettings> {
   return (await readResponse<{ settings: AppSettings }>(await fetch(`${apiBaseUrl}/settings`, { headers: authHeaders(token) }))).settings;
@@ -440,16 +449,19 @@ export async function deleteEntireWorld(token: string, currentPassword: string, 
   if (!response.ok) await readResponse(response);
 }
 
-export async function setChatLock(token: string, pin: string): Promise<void> {
-  const response = await fetch(`${apiBaseUrl}/settings/chat-lock`, { method: 'POST', headers: jsonHeaders(token), body: JSON.stringify({ pin }) });
+export async function setChatLock(token: string, pin: string, currentPassword: string): Promise<void> {
+  const response = await fetch(`${apiBaseUrl}/settings/chat-lock`, { method: 'POST', headers: jsonHeaders(token), body: JSON.stringify({ pin, currentPassword }) });
   if (!response.ok) await readResponse(response);
+  clearChatUnlock();
 }
-export async function disableChatLock(token: string): Promise<void> {
-  const response = await fetch(`${apiBaseUrl}/settings/chat-lock`, { method: 'DELETE', headers: authHeaders(token) });
+export async function disableChatLock(token: string, currentPassword: string): Promise<void> {
+  const response = await fetch(`${apiBaseUrl}/settings/chat-lock`, { method: 'DELETE', headers: jsonHeaders(token), body: JSON.stringify({ currentPassword }) });
   if (!response.ok) await readResponse(response);
+  clearChatUnlock();
 }
 export async function verifyChatLock(token: string, pin: string): Promise<void> {
-  await readResponse(await fetch(`${apiBaseUrl}/settings/chat-lock/verify`, { method: 'POST', headers: jsonHeaders(token), body: JSON.stringify({ pin }) }));
+  const { unlockToken } = await readResponse<{ unlockToken: string }>(await fetch(`${apiBaseUrl}/settings/chat-lock/verify`, { method: 'POST', headers: jsonHeaders(token), body: JSON.stringify({ pin }) }));
+  writeChatUnlock(unlockToken);
 }
 
 export type PinterestStatus = {

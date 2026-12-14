@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AuthenticatedUser } from '../../lib/api';
-import { changePassword, deleteEntireWorld, deleteMedia, deleteMyAccount, disableChatLock, exportMyData, getSessions, getSettings, logoutAll, mediaReference, revokeSession, setChatLock, updateSettings, uploadProfileMedia, type AppSettings, type AuthSession } from '../../lib/api';
+import { changePassword, createRecoveryCode, deleteEntireWorld, deleteMedia, deleteMyAccount, disableChatLock, exportMyData, getSessions, getSettings, logoutAll, mediaReference, revokeSession, setChatLock, updateSettings, uploadProfileMedia, type AppSettings, type AuthSession } from '../../lib/api';
 import { clearAuthToken } from '../../lib/auth-storage';
 import { applyExperiencePreferences, applyTheme, isThemeName, normalizeExperiencePreferences, readStoredExperiencePreferences, readStoredTheme, themePresets, type CardStyle, type ChatWallpaper, type DecorationLevel, type ExperiencePreferences, type MotionLevel, type ThemeName } from '../../lib/theme';
 import { Avatar } from '../Avatar';
@@ -27,6 +27,8 @@ export function SettingsPage({ user, token, onNavigate }: { user: AuthenticatedU
   const [dark, setDark] = useState(initialTheme.dark);
   const [experience, setExperience] = useState<ExperiencePreferences>(() => readStoredExperiencePreferences());
   const [pin, setPin] = useState('');
+  const [lockPassword, setLockPassword] = useState('');
+  const [recoveryCode, setRecoveryCode] = useState('');
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
@@ -94,13 +96,17 @@ export function SettingsPage({ user, token, onNavigate }: { user: AuthenticatedU
       setError('Use a PIN between 4 and 8 digits.');
       return;
     }
+    if (!lockPassword) {
+      setError('Enter your account password to change Chat Lock.');
+      return;
+    }
     setMessage('');
     setError('');
     try {
-      await setChatLock(token, pin);
-      sessionStorage.removeItem(`anvivv_chat_unlocked_${user.id}`);
+      await setChatLock(token, pin, lockPassword);
       setPin('');
-      if (settings) setSettings({ ...settings, security: { chatLockEnabled: true } });
+      setLockPassword('');
+      if (settings) setSettings({ ...settings, security: { ...settings.security, chatLockEnabled: true } });
       setMessage('Chat Lock enabled. Your PIN is stored as a one-way hash.');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to enable Chat Lock.');
@@ -108,15 +114,32 @@ export function SettingsPage({ user, token, onNavigate }: { user: AuthenticatedU
   }
 
   async function turnOffChatLock(): Promise<void> {
+    if (!lockPassword) {
+      setError('Enter your account password to change Chat Lock.');
+      return;
+    }
     setMessage('');
     setError('');
     try {
-      await disableChatLock(token);
-      sessionStorage.removeItem(`anvivv_chat_unlocked_${user.id}`);
-      if (settings) setSettings({ ...settings, security: { chatLockEnabled: false } });
+      await disableChatLock(token, lockPassword);
+      setLockPassword('');
+      if (settings) setSettings({ ...settings, security: { ...settings.security, chatLockEnabled: false } });
       setMessage('Chat Lock disabled for your account.');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to disable Chat Lock.');
+    }
+  }
+
+  async function makeRecoveryCode(): Promise<void> {
+    setMessage('');
+    setError('');
+    try {
+      const result = await createRecoveryCode(token, currentPassword);
+      setRecoveryCode(result.recoveryCode);
+      setCurrentPassword('');
+      if (settings) setSettings({ ...settings, security: { ...settings.security, hasRecoveryCode: true } });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to create a recovery code.');
     }
   }
 
@@ -156,6 +179,8 @@ export function SettingsPage({ user, token, onNavigate }: { user: AuthenticatedU
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
+      setRecoveryCode('');
+      if (settings) setSettings({ ...settings, security: { ...settings.security, hasRecoveryCode: false } });
       setMessage(result.message);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to change password.');
@@ -248,9 +273,9 @@ export function SettingsPage({ user, token, onNavigate }: { user: AuthenticatedU
 
       <section className="olv-card p-6 sm:p-7"><p className="text-[10px] font-black uppercase tracking-[.18em] text-[var(--accent)]">Privacy</p><h2 className="olv-serif mt-1 text-2xl">Take your memories with you</h2><p className="mt-2 text-sm leading-6 text-[var(--muted)]">Download a JSON copy of the data visible to this account. Secrets, password hashes, Chat Lock hashes and raw media storage keys are excluded.</p><button className="olv-ghost mt-5" onClick={() => void downloadDataExport()} type="button">Download my data ↓</button></section>
 
-      <section className="olv-card p-6 sm:p-7"><div className="flex items-start justify-between gap-3"><div><h2 className="olv-serif text-2xl">Chat Lock</h2><p className="mt-2 text-sm leading-6 text-[var(--muted)]">Protect chat with a separate 4–8 digit PIN. The server stores only a bcrypt hash.</p></div><span className={`rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-[.12em] ${settings.security.chatLockEnabled ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'bg-black/5 text-[var(--muted)]'}`}>{settings.security.chatLockEnabled ? 'Enabled' : 'Off'}</span></div><input className="olv-input mt-5 text-center tracking-[.4em]" maxLength={8} inputMode="numeric" type="password" placeholder="New PIN" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}/><button className="olv-primary mt-3" onClick={() => void savePin()}>{settings.security.chatLockEnabled ? 'Replace PIN' : 'Enable Chat Lock'}</button>{settings.security.chatLockEnabled && <button className="mt-5 block text-sm font-semibold text-[var(--muted)] hover:text-[var(--accent)]" onClick={() => void turnOffChatLock()}>Disable Chat Lock</button>}</section>
+      <section className="olv-card p-6 sm:p-7"><div className="flex items-start justify-between gap-3"><div><h2 className="olv-serif text-2xl">Chat Lock</h2><p className="mt-2 text-sm leading-6 text-[var(--muted)]">Protect chat with a separate 4–8 digit PIN. The server stores only a bcrypt hash.</p></div><span className={`rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-[.12em] ${settings.security.chatLockEnabled ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'bg-black/5 text-[var(--muted)]'}`}>{settings.security.chatLockEnabled ? 'Enabled' : 'Off'}</span></div><input className="olv-input mt-5 text-center tracking-[.4em]" maxLength={8} inputMode="numeric" type="password" placeholder="New PIN" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}/><input className="olv-input mt-3" type="password" autoComplete="current-password" placeholder="Account password (needed to change Chat Lock)" value={lockPassword} onChange={(e) => setLockPassword(e.target.value)}/><button className="olv-primary mt-3" onClick={() => void savePin()}>{settings.security.chatLockEnabled ? 'Replace PIN' : 'Enable Chat Lock'}</button>{settings.security.chatLockEnabled && <button className="mt-5 block text-sm font-semibold text-[var(--muted)] hover:text-[var(--accent)]" onClick={() => void turnOffChatLock()}>Disable Chat Lock</button>}</section>
 
-      <section className="olv-card p-6 sm:p-7"><p className="text-[10px] font-black uppercase tracking-[.18em] text-[var(--accent)]">Account security</p><h2 className="olv-serif mt-1 text-2xl">Password & sessions</h2><p className="mt-2 text-sm leading-6 text-[var(--muted)]">Use at least 12 characters. Your password is never returned by the API.</p><div className="mt-5 grid gap-3"><input className="olv-input" type="password" autoComplete="current-password" placeholder="Current password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)}/><input className="olv-input" type="password" autoComplete="new-password" minLength={12} placeholder="New password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)}/><input className="olv-input" type="password" autoComplete="new-password" minLength={12} placeholder="Confirm new password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)}/></div><button className="olv-primary mt-4" disabled={saving || !currentPassword || !newPassword || !confirmPassword} onClick={() => void savePassword()}>Change password</button><div className="mt-6 border-t border-[var(--line)] pt-5"><div className="flex items-center justify-between gap-3"><div><p className="text-sm font-bold text-[var(--ink)]">Active devices</p><p className="mt-1 text-xs leading-5 text-[var(--muted)]">Review where this account is signed in.</p></div><button className="rounded-xl border border-red-200 px-3 py-2 text-xs font-bold text-red-600 hover:bg-red-50" onClick={() => void signOutEverywhere()}>Log out all</button></div><div className="mt-4 space-y-2">{sessions.length ? sessions.map((session) => <div key={session.id} className="flex items-center gap-3 rounded-2xl border border-[var(--line)] p-3"><span className="grid h-9 w-9 place-items-center rounded-xl bg-[var(--accent-soft)]">{session.current ? '●' : '◉'}</span><div className="min-w-0 flex-1"><p className="truncate text-xs font-bold text-[var(--ink)]">{deviceLabel(session.userAgent)} {session.current ? '· This device' : ''}</p><p className="mt-0.5 text-[10px] text-[var(--muted)]">{seenLabel(session.lastSeenAt)}{session.ip ? ` · ${session.ip}` : ''}</p></div>{!session.current && <button className="text-xs font-bold text-red-500" onClick={() => void removeSession(session)}>Sign out</button>}</div>) : <p className="text-xs text-[var(--muted)]">No active sessions found.</p>}</div></div></section>
+      <section className="olv-card p-6 sm:p-7"><p className="text-[10px] font-black uppercase tracking-[.18em] text-[var(--accent)]">Account security</p><h2 className="olv-serif mt-1 text-2xl">Password & sessions</h2><p className="mt-2 text-sm leading-6 text-[var(--muted)]">Use at least 12 characters. Your password is never returned by the API.</p><div className="mt-5 grid gap-3"><input className="olv-input" type="password" autoComplete="current-password" placeholder="Current password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)}/><input className="olv-input" type="password" autoComplete="new-password" minLength={12} placeholder="New password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)}/><input className="olv-input" type="password" autoComplete="new-password" minLength={12} placeholder="Confirm new password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)}/></div><button className="olv-primary mt-4" disabled={saving || !currentPassword || !newPassword || !confirmPassword} onClick={() => void savePassword()}>Change password</button><div className="mt-6 border-t border-[var(--line)] pt-5"><p className="text-sm font-bold text-[var(--ink)]">Recovery code {settings.security.hasRecoveryCode ? '· set' : '· not set'}</p><p className="mt-1 text-xs leading-5 text-[var(--muted)]">The only way back in if you forget your password. Type your current password above, create a code and save it somewhere private. A new code replaces the old one.</p><button className="mt-3 rounded-xl border border-[var(--line)] px-3 py-2 text-xs font-bold text-[var(--accent)] disabled:opacity-40" disabled={!currentPassword} onClick={() => void makeRecoveryCode()}>Create recovery code</button>{recoveryCode && <p className="mt-3 select-all break-all rounded-2xl bg-[var(--accent-soft)] p-3 font-mono text-sm text-[var(--ink)]">{recoveryCode}</p>}{recoveryCode && <p className="mt-2 text-xs text-[var(--muted)]">Copy it now. It will not be shown again.</p>}</div><div className="mt-6 border-t border-[var(--line)] pt-5"><div className="flex items-center justify-between gap-3"><div><p className="text-sm font-bold text-[var(--ink)]">Active devices</p><p className="mt-1 text-xs leading-5 text-[var(--muted)]">Review where this account is signed in.</p></div><button className="rounded-xl border border-red-200 px-3 py-2 text-xs font-bold text-red-600 hover:bg-red-50" onClick={() => void signOutEverywhere()}>Log out all</button></div><div className="mt-4 space-y-2">{sessions.length ? sessions.map((session) => <div key={session.id} className="flex items-center gap-3 rounded-2xl border border-[var(--line)] p-3"><span className="grid h-9 w-9 place-items-center rounded-xl bg-[var(--accent-soft)]">{session.current ? '●' : '◉'}</span><div className="min-w-0 flex-1"><p className="truncate text-xs font-bold text-[var(--ink)]">{deviceLabel(session.userAgent)} {session.current ? '· This device' : ''}</p><p className="mt-0.5 text-[10px] text-[var(--muted)]">{seenLabel(session.lastSeenAt)}{session.ip ? ` · ${session.ip}` : ''}</p></div>{!session.current && <button className="text-xs font-bold text-red-500" onClick={() => void removeSession(session)}>Sign out</button>}</div>) : <p className="text-xs text-[var(--muted)]">No active sessions found.</p>}</div></div></section>
 
       <section className="olv-card border-red-200 p-6 sm:p-7 lg:col-span-2"><p className="text-[10px] font-black uppercase tracking-[.18em] text-red-500">Danger zone</p><h2 className="olv-serif mt-1 text-2xl">Permanent deletion</h2><p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--muted)]">These actions permanently remove data. Enter your current password, then type the exact confirmation phrase for the action you want.</p><label className="olv-label mt-5 block">Current password<input className="olv-input mt-2 max-w-xl" type="password" autoComplete="current-password" value={dangerPassword} onChange={(e) => setDangerPassword(e.target.value)} placeholder="Current password"/></label><div className="mt-5 grid gap-4 md:grid-cols-2"><div className="rounded-2xl border border-red-200 bg-red-50/50 p-4"><p className="font-bold text-red-700">Delete my account</p><p className="mt-1 text-xs leading-5 text-red-700/75">Deletes this account and content created by it. If your partner remains, they become the owner.</p><input className="olv-input mt-3 normal-case tracking-normal" value={accountConfirmation} onChange={(e) => setAccountConfirmation(e.target.value)} placeholder="Type DELETE MY ACCOUNT"/><button className="mt-3 rounded-xl bg-red-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-40" disabled={accountConfirmation !== 'DELETE MY ACCOUNT' || !dangerPassword} onClick={() => void deleteAccount()}>Delete my account</button></div>{user.role === 'owner' && <div className="rounded-2xl border border-red-300 bg-red-100/50 p-4"><p className="font-bold text-red-800">Delete Our Entire World</p><p className="mt-1 text-xs leading-5 text-red-800/75">Deletes both accounts and every memory, journal entry, chat message, upload, date, song, place and setting in this couple space.</p><input className="olv-input mt-3 normal-case tracking-normal" value={worldConfirmation} onChange={(e) => setWorldConfirmation(e.target.value)} placeholder="Type DELETE OUR WORLD"/><button className="mt-3 rounded-xl bg-red-800 px-4 py-2 text-sm font-bold text-white disabled:opacity-40" disabled={worldConfirmation !== 'DELETE OUR WORLD' || !dangerPassword} onClick={() => void deleteWorld()}>Delete Our World</button></div>}</div></section>
     </div>

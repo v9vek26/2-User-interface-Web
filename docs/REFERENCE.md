@@ -55,7 +55,7 @@ Useful authentication endpoints:
 ```text
 POST /api/v1/auth/register
 POST /api/v1/auth/login
-POST /api/v1/auth/forgot-password
+POST /api/v1/auth/recovery-code
 POST /api/v1/auth/reset-password
 POST /api/v1/auth/logout
 POST /api/v1/auth/logout-all
@@ -149,7 +149,7 @@ The Vite client uses `VITE_API_URL`.
 - Access tokens are tied to server-side device sessions and are revoked/deleted on logout.
 - Active devices can be reviewed/revoked, and logout-all/password reset invalidate every session.
 - Sensitive API/media responses are marked `no-store`.
-- Password-reset responses avoid account enumeration; development mode may expose a temporary reset token for local testing only. A production email delivery provider is not bundled, so configure one before relying on self-service email password recovery on the public deployment.
+- Password reset uses a one-time recovery code created in Settings; no email service is required. Chat Lock is enforced by the API: chat endpoints need an unlock token issued after the PIN check.
 - Rotate all secrets before public deployment if they were ever pasted into chat, logs, screenshots, or source control.
 
 ## V1.2 milestone

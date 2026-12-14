@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { AppError } from '../lib/app-error.js';
+import { assertChatUnlocked } from '../lib/chat-lock.js';
 import { JournalEntryModel } from '../models/journal.model.js';
 import { MediaAssetModel } from '../models/media-asset.model.js';
 import { MemoryModel } from '../models/memory.model.js';
@@ -98,6 +99,8 @@ function requestedVisibility(req: Request, scope: MediaScope): MediaVisibility {
 async function uploadScopedMedia(req: Request, res: Response, scope: MediaScope): Promise<void> {
   if (!Buffer.isBuffer(req.body) || req.body.length === 0) throw new AppError(400, 'Choose a photo, video, or audio file to upload.');
 
+  if (scope === 'chat') await assertChatUnlocked(req);
+
   const mimeType = String(req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
   const rule = MIME_TYPES[mimeType];
   if (!rule) throw new AppError(415, 'This media type is not supported. Use JPG, PNG, WEBP, GIF, MP4, MOV, WEBM, MP3, M4A, WAV or OGG.');
@@ -151,6 +154,7 @@ export async function uploadProfileMedia(req: Request, res: Response): Promise<v
 export async function uploadMagicMedia(req: Request, res: Response): Promise<void> { await uploadScopedMedia(req, res, 'magic'); }
 
 export async function listChatMedia(req: Request, res: Response): Promise<void> {
+  await assertChatUnlocked(req);
   const input = listSchema.parse(req.query);
   const query: Record<string, unknown> = { coupleId: req.auth!.coupleId, scope: 'chat' };
   if (input.kind) query.kind = input.kind;
@@ -183,6 +187,7 @@ export async function getMedia(req: Request, res: Response): Promise<void> {
   const id = objectIdSchema.parse(req.params.id);
   const asset = await MediaAssetModel.findOne({ _id: id, coupleId: req.auth!.coupleId }).select('+storageKey');
   if (!asset) throw new AppError(404, 'Media not found.');
+  if ((asset.scope ?? 'chat') === 'chat') await assertChatUnlocked(req);
 
   if (asset.visibility === 'private' && asset.createdBy.toString() !== req.auth!.userId) {
     // A shared memory/journal is the source of truth for the partner's access.
@@ -238,7 +243,7 @@ export async function updateMediaVisibility(req: Request, res: Response): Promis
   const asset = await MediaAssetModel.findOneAndUpdate(
     { _id: id, coupleId: req.auth!.coupleId, createdBy: req.auth!.userId, scope: { $ne: 'chat' } },
     { $set: { visibility: input.visibility } },
-    { new: true },
+    { returnDocument: 'after' },
   );
   if (!asset) throw new AppError(404, 'Media not found.');
   res.json({ media: serializeMedia(asset as never) });
@@ -248,6 +253,7 @@ export async function deleteMedia(req: Request, res: Response): Promise<void> {
   const id = objectIdSchema.parse(req.params.id);
   const asset = await MediaAssetModel.findOne({ _id: id, coupleId: req.auth!.coupleId, createdBy: req.auth!.userId }).select('+storageKey');
   if (!asset) throw new AppError(404, 'Media not found.');
+  if ((asset.scope ?? 'chat') === 'chat') await assertChatUnlocked(req);
   await deleteMediaAssets([asset._id.toString()], req.auth!.coupleId, req.auth!.userId);
   res.status(204).send();
 }

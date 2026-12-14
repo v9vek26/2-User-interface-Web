@@ -53,7 +53,7 @@ export function serializeJournal(entry: JournalEntry & { _id: Types.ObjectId }):
 }
 
 function visible(coupleId: string, userId: string) {
-  return { coupleId, $or: [{ visibility: 'shared' }, { createdBy: userId }] };
+  return { coupleId, $or: [{ visibility: 'shared' as const }, { createdBy: userId }] };
 }
 
 function refs(entry: Pick<JournalEntry, 'photos' | 'voiceNoteUrl'>): Array<string | null | undefined> {

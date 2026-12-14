@@ -3,11 +3,12 @@ import { AppError } from '../lib/app-error.js';
 
 type Bucket = { count: number; resetAt: number };
 
-export function createRateLimiter(options: { windowMs: number; max: number; message?: string }) {
+export function createRateLimiter(options: { windowMs: number; max: number; message?: string; keyBy?: (request: Request) => string | undefined }) {
   const buckets = new Map<string, Bucket>();
   return (request: Request, response: Response, next: NextFunction): void => {
     const now = Date.now();
-    const key = `${request.ip ?? request.socket.remoteAddress ?? 'unknown'}:${request.baseUrl}:${request.path}`;
+    const client = options.keyBy?.(request) ?? request.ip ?? request.socket.remoteAddress ?? 'unknown';
+    const key = `${client}:${request.baseUrl}:${request.path}`;
     const existing = buckets.get(key);
     const bucket = !existing || existing.resetAt <= now ? { count: 0, resetAt: now + options.windowMs } : existing;
     bucket.count += 1;

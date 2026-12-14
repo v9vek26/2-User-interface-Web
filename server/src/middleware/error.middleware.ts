@@ -9,7 +9,7 @@ export const errorHandler: ErrorRequestHandler = (error, _request, response, _ne
   }
 
   if (error instanceof AppError) {
-    response.status(error.statusCode).json({ message: error.message });
+    response.status(error.statusCode).json({ message: error.message, code: error.code });
     return;
   }
 
