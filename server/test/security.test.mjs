@@ -99,6 +99,24 @@ test('chat lock is enforced by the API', async () => {
   assert.equal((await api('GET', '/features/chat', { token: owner, unlock })).status, 423, 'old unlock dies with old PIN');
 });
 
+test('chat polling returns only changes and reports deletions', async () => {
+  const send = async (message) => (await api('POST', '/features/chat', { token: partner, body: { title: message, payload: { message } } })).data.item;
+  const first = await send('one');
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const full = (await api('GET', '/features/chat', { token: partner })).data;
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const second = await send('two');
+
+  const since = `?since=${encodeURIComponent(full.syncedAt)}`;
+  const changes = (await api('GET', `/features/chat${since}`, { token: partner })).data;
+  assert.deepEqual(changes.items.map((item) => item.id), [second.id]);
+  assert.ok(changes.ids.includes(first.id));
+
+  await api('DELETE', `/features/chat/${first.id}`, { token: partner });
+  assert.ok(!(await api('GET', `/features/chat${since}`, { token: partner })).data.ids.includes(first.id));
+  assert.equal((await api('GET', '/features/chat?since=nonsense', { token: partner })).status, 400);
+});
+
 test('PIN guesses are limited', async () => {
   let status;
   for (let i = 0; i < 9; i += 1) status = (await api('POST', '/settings/chat-lock/verify', { token: owner, body: { pin: '0000' } })).status;
