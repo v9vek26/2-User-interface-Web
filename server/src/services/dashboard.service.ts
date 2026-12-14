@@ -23,13 +23,13 @@ function daysBetween(start: Date | null, now = new Date()): number {
 
 export async function getDashboardOverview(coupleId: string, userId: string) {
   const couple = await coupleForDashboard(coupleId);
-  const visibleFeature = { coupleId, $or: [{ visibility: 'shared' }, { createdBy: userId }] };
+  const visibleFeature = { coupleId, $or: [{ visibility: 'shared' as const }, { createdBy: userId }] };
   const [latestMemory, featuredMemory, latestJournal, memoryCount, journalCount, bucketCount, songCount, placeCount, upcomingDate, partner] = await Promise.all([
     latestMemoryForCouple(coupleId, userId),
     featuredMemoryForCouple(coupleId, userId),
     latestVisibleJournal(coupleId, userId),
     MemoryModel.countDocuments(visibleMemoryFilter(coupleId, userId)),
-    JournalEntryModel.countDocuments({ coupleId, $or: [{ visibility: 'shared' }, { createdBy: userId }] }),
+    JournalEntryModel.countDocuments({ coupleId, $or: [{ visibility: 'shared' as const }, { createdBy: userId }] }),
     FeatureItemModel.countDocuments({ ...visibleFeature, type: 'bucket', 'payload.completed': { $ne: true } }),
     FeatureItemModel.countDocuments({ ...visibleFeature, type: 'song' }),
     FeatureItemModel.countDocuments({ ...visibleFeature, type: 'place' }),

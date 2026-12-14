@@ -17,13 +17,13 @@
     "express": "^5.1.0",
     "helmet": "^8.1.0",
     "jsonwebtoken": "^9.0.2",
-    "mongoose": "^8.18.0",
-    "zod": "^4.1.8",
-    "mongodb": "^6.20.0"
+    "mongodb": "~7.9",
+    "mongoose": "^9.13.4",
+    "zod": "^4.1.8"
   },
   "devDependencies": {
-    "@types/cors": "^2.8.19",
     "@types/bcrypt": "^5.0.2",
+    "@types/cors": "^2.8.19",
     "@types/express": "^5.0.3",
     "@types/jsonwebtoken": "^9.0.10",
     "tsx": "^4.20.5",
