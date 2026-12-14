@@ -154,7 +154,7 @@ export async function startPinterestConnect(req: Request, res: Response): Promis
       },
       $setOnInsert: { scopes: [] },
     },
-    { upsert: true, new: true },
+    { upsert: true, returnDocument: 'after' },
   );
 
   const url = new URL(PINTEREST_OAUTH);

@@ -11,7 +11,8 @@
     "build": "npm --workspace client run build && npm --workspace server run build",
     "typecheck": "npm --workspace client run typecheck && npm --workspace server run typecheck",
     "verify:core": "npm run typecheck && npm --workspace server run build",
-    "secrets:generate": "node scripts/generate-production-secrets.cjs"
+    "secrets:generate": "node scripts/generate-production-secrets.cjs",
+    "test": "npm --workspace server run test"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"

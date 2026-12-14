@@ -114,7 +114,7 @@ The migration covers Chat, Memories, Journal, Profile, images, videos, and suppo
 
 ## Production password recovery note
 
-Password change inside an authenticated account works normally. The forgot-password endpoint creates secure expiring reset tokens and avoids account enumeration; however, this source release does **not** bundle a transactional email provider. In local development the reset token is displayed for testing. Before relying on public self-service “Forgot password?”, connect an email provider or keep the two account credentials safely stored. This limitation does not affect normal login, password change, sessions, logout-all, or account deletion.
+Password change inside an authenticated account works normally. For a forgotten password, each person creates a one-time recovery code in Settings and saves it privately; no email service is needed. Changing or resetting the password invalidates the code, so create a new one afterwards.
 
 ## Final two-account QA
 

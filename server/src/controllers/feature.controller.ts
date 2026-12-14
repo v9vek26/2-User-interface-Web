@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import type { Types } from 'mongoose';
 import { z } from 'zod';
 import { AppError } from '../lib/app-error.js';
+import { assertChatUnlocked } from '../lib/chat-lock.js';
 import { FeatureItemModel, type FeatureItem } from '../models/feature-item.model.js';
 import { MediaAssetModel } from '../models/media-asset.model.js';
 import { ChatPresenceModel } from '../models/chat-presence.model.js';
@@ -96,6 +97,7 @@ function serializeFeature(item: FeatureLike, now = new Date(), viewerId?: string
 export async function listFeatures(req: Request, res: Response): Promise<void> {
   const type = String(req.params.type);
   ensureType(type);
+  if (type === 'chat') await assertChatUnlocked(req);
   const now = new Date();
   const items = await FeatureItemModel.find({
     coupleId: req.auth!.coupleId,
@@ -109,6 +111,7 @@ export async function listFeatures(req: Request, res: Response): Promise<void> {
 export async function createFeature(req: Request, res: Response): Promise<void> {
   const type = String(req.params.type);
   ensureType(type);
+  if (type === 'chat') await assertChatUnlocked(req);
   const input = featureSchema.parse(req.body);
   let payload = input.payload;
   if (type === 'chat') {
@@ -151,6 +154,7 @@ export async function createFeature(req: Request, res: Response): Promise<void> 
 export async function updateFeature(req: Request, res: Response): Promise<void> {
   const type = String(req.params.type);
   ensureType(type);
+  if (type === 'chat') await assertChatUnlocked(req);
   const itemId = objectIdSchema.parse(req.params.id);
   const input = featureSchema.partial().parse(req.body);
   const item = await FeatureItemModel.findOne({
@@ -203,6 +207,7 @@ export async function updateFeature(req: Request, res: Response): Promise<void> 
 export async function deleteFeature(req: Request, res: Response): Promise<void> {
   const type = String(req.params.type);
   ensureType(type);
+  if (type === 'chat') await assertChatUnlocked(req);
   const itemId = objectIdSchema.parse(req.params.id);
   const item = await FeatureItemModel.findOneAndDelete({
     _id: itemId,
@@ -262,6 +267,7 @@ export async function openSurprise(req: Request, res: Response): Promise<void> {
 const chatReactionSchema = z.object({ emoji: z.enum(['♥', '🥹', '😂', '✨', '🔥', '😭']).nullable() });
 
 export async function reactToChatMessage(req: Request, res: Response): Promise<void> {
+  await assertChatUnlocked(req);
   const itemId = objectIdSchema.parse(req.params.id);
   const { emoji } = chatReactionSchema.parse(req.body);
   const item = await FeatureItemModel.findOne({
@@ -286,6 +292,7 @@ export async function reactToChatMessage(req: Request, res: Response): Promise<v
 }
 
 export async function markChatRead(req: Request, res: Response): Promise<void> {
+  await assertChatUnlocked(req);
   await FeatureItemModel.updateMany(
     {
       coupleId: req.auth!.coupleId,

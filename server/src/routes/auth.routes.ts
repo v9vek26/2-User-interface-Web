@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { changePassword, forgotPassword, listSessions, login, logout, logoutAll, me, register, resetPassword, revokeSession } from '../controllers/auth.controller.js';
+import { changePassword, createRecoveryCode, listSessions, login, logout, logoutAll, me, register, resetPassword, revokeSession } from '../controllers/auth.controller.js';
 import { requireAuth } from '../middleware/auth.middleware.js';
 import { createRateLimiter } from '../middleware/rate-limit.middleware.js';
 
@@ -10,8 +10,8 @@ const recoveryLimit = createRateLimiter({ windowMs: 60 * 60 * 1000, max: 10, mes
 
 authRouter.post('/register', registerLimit, register);
 authRouter.post('/login', loginLimit, login);
-authRouter.post('/forgot-password', recoveryLimit, forgotPassword);
 authRouter.post('/reset-password', recoveryLimit, resetPassword);
+authRouter.post('/recovery-code', requireAuth, recoveryLimit, createRecoveryCode);
 authRouter.post('/change-password', requireAuth, changePassword);
 authRouter.post('/logout', requireAuth, logout);
 authRouter.post('/logout-all', requireAuth, logoutAll);

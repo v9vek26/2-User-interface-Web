@@ -3,6 +3,7 @@ import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { env } from '../config/env.js';
 import { AppError } from '../lib/app-error.js';
+import { createChatUnlockToken, isChatUnlocked } from '../lib/chat-lock.js';
 import { CoupleModel } from '../models/couple.model.js';
 import { UserModel } from '../models/user.model.js';
 import { MemoryModel } from '../models/memory.model.js';
@@ -24,10 +25,12 @@ const settingsSchema = z.object({
 });
 
 const chatLockSchema = z.object({ pin: z.string().regex(/^\d{4,8}$/, 'Use a 4–8 digit PIN.') });
+const passwordConfirmSchema = z.object({ currentPassword: z.string().min(1).max(128) });
+const setChatLockSchema = chatLockSchema.extend(passwordConfirmSchema.shape);
 
 export async function getSettings(req: Request, res: Response): Promise<void> {
   const [user, couple, partner] = await Promise.all([
-    UserModel.findById(req.auth!.userId).select('+chatLockHash'),
+    UserModel.findById(req.auth!.userId).select('+chatLockHash +recoveryCodeHash'),
     CoupleModel.findById(req.auth!.coupleId).select('relationshipStartDate homeMessage'),
     UserModel.findOne({ coupleId: req.auth!.coupleId, _id: { $ne: req.auth!.userId } }).select('name nickname bio profilePhoto role').lean(),
   ]);
@@ -56,6 +59,7 @@ export async function getSettings(req: Request, res: Response): Promise<void> {
       },
       security: {
         chatLockEnabled: Boolean(user.chatLockHash),
+        hasRecoveryCode: Boolean(user.recoveryCodeHash),
       },
     },
   });
@@ -97,7 +101,8 @@ export async function updateSettings(req: Request, res: Response): Promise<void>
 }
 
 export async function setChatLock(req: Request, res: Response): Promise<void> {
-  const { pin } = chatLockSchema.parse(req.body);
+  const { pin, currentPassword } = setChatLockSchema.parse(req.body);
+  await verifyCurrentPassword(req.auth!.userId, currentPassword);
   const hash = await bcrypt.hash(pin, env.BCRYPT_SALT_ROUNDS);
   const user = await UserModel.findByIdAndUpdate(req.auth!.userId, { $set: { chatLockHash: hash } });
   if (!user) throw new AppError(404, 'Your account is not available.');
@@ -105,6 +110,8 @@ export async function setChatLock(req: Request, res: Response): Promise<void> {
 }
 
 export async function clearChatLock(req: Request, res: Response): Promise<void> {
+  const { currentPassword } = passwordConfirmSchema.parse(req.body);
+  await verifyCurrentPassword(req.auth!.userId, currentPassword);
   const user = await UserModel.findByIdAndUpdate(req.auth!.userId, { $set: { chatLockHash: null } });
   if (!user) throw new AppError(404, 'Your account is not available.');
   res.status(204).send();
@@ -114,9 +121,9 @@ export async function verifyChatLock(req: Request, res: Response): Promise<void>
   const { pin } = chatLockSchema.parse(req.body);
   const user = await UserModel.findById(req.auth!.userId).select('+chatLockHash');
   if (!user?.chatLockHash || !(await bcrypt.compare(pin, user.chatLockHash))) {
-    throw new AppError(401, 'Incorrect Chat Lock PIN.');
+    throw new AppError(403, 'Incorrect Chat Lock PIN.');
   }
-  res.json({ ok: true });
+  res.json({ ok: true, unlockToken: createChatUnlockToken(req.auth!.userId, req.auth!.token.sid, user.chatLockHash) });
 }
 
 
@@ -133,7 +140,11 @@ export async function exportMyData(req: Request, res: Response): Promise<void> {
   ]);
   if (!user || !couple) throw new AppError(404, 'Your relationship space is not available.');
 
-  const safeFeatures = features.map((item) => {
+  const chatUnlocked = await isChatUnlocked(req);
+  const exportableFeatures = chatUnlocked ? features : features.filter((item) => item.type !== 'chat');
+  const exportableMedia = chatUnlocked ? media : media.filter((item) => (item.scope ?? 'chat') !== 'chat');
+
+  const safeFeatures = exportableFeatures.map((item) => {
     if (item.type !== 'surprise' || item.createdBy.toString() === req.auth!.userId) return item;
     const payload = { ...(item.payload ?? {}) } as Record<string, unknown>;
     const openedBy = Array.isArray(payload.openedBy) ? payload.openedBy.map(String) : [];
@@ -157,14 +168,15 @@ export async function exportMyData(req: Request, res: Response): Promise<void> {
   res.setHeader('Cache-Control', 'no-store');
   res.json({
     exportedAt: now.toISOString(),
-    note: 'This export contains data visible to this account. Password hashes, Chat Lock hashes, reset tokens, JWT secrets and raw storage keys are never exported.',
+    chatIncluded: chatUnlocked,
+    note: 'This export contains data visible to this account. Chat is left out while Chat Lock is locked. Password hashes, Chat Lock hashes, reset tokens, JWT secrets and raw storage keys are never exported.',
     account: user,
     partner,
     relationship: couple,
     memories,
     journal,
     features: safeFeatures,
-    media,
+    media: exportableMedia,
   });
 }
 
@@ -231,7 +243,7 @@ const deleteWorldSchema = z.object({
 
 async function verifyCurrentPassword(userId: string, password: string) {
   const user = await UserModel.findById(userId).select('+passwordHash');
-  if (!user || !(await bcrypt.compare(password, user.passwordHash))) throw new AppError(401, 'Current password is incorrect.');
+  if (!user || !(await bcrypt.compare(password, user.passwordHash))) throw new AppError(403, 'Current password is incorrect.');
   return user;
 }
 

@@ -18,6 +18,7 @@ import {
   type ChatMedia,
   type FeatureItem,
 } from '../../lib/api';
+import { CHAT_LOCKED_EVENT, clearChatUnlock, readChatUnlock } from '../../lib/chat-unlock';
 import { Avatar } from '../Avatar';
 
 type LockState = 'checking' | 'locked' | 'unlocked';
@@ -208,7 +209,6 @@ export function ChatPage({ user, token, onNavigate }: { user: AuthenticatedUser;
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordingChunksRef = useRef<Blob[]>([]);
   const recordingTimerRef = useRef<number | null>(null);
-  const unlockKey = `anvivv_chat_unlocked_${user.id}`;
   const filteredMessages = useMemo(() => {
     const query = searchText.trim().toLocaleLowerCase();
     if (!query) return messages;
@@ -236,15 +236,26 @@ export function ChatPage({ user, token, onNavigate }: { user: AuthenticatedUser;
         setPartnerPhoto(settings.partner.profilePhoto);
         setPartnerId(settings.partner.id);
       }
-      const unlockedThisSession = sessionStorage.getItem(unlockKey) === '1';
-      setLockState(enabled && !unlockedThisSession ? 'locked' : 'unlocked');
+      setLockState(enabled && !readChatUnlock() ? 'locked' : 'unlocked');
     }).catch((cause) => {
       if (!active) return;
       setError(cause instanceof Error ? cause.message : 'Unable to check Chat Lock.');
       setLockState('locked');
     });
     return () => { active = false; };
-  }, [token, unlockKey]);
+  }, [token]);
+
+  useEffect(() => {
+    const relock = () => {
+      setChatLockEnabled(true);
+      setMessages([]);
+      setMediaLibrary([]);
+      setViewer(null);
+      setLockState('locked');
+    };
+    window.addEventListener(CHAT_LOCKED_EVENT, relock);
+    return () => window.removeEventListener(CHAT_LOCKED_EVENT, relock);
+  }, []);
 
   useEffect(() => { selectedFilesRef.current = selectedFiles; }, [selectedFiles]);
   useEffect(() => () => {
@@ -490,7 +501,7 @@ export function ChatPage({ user, token, onNavigate }: { user: AuthenticatedUser;
 
   if (lockState === 'checking') return <main className="olv-shell grid min-h-screen place-items-center p-6"><div className="text-center"><div className="olv-loader-heart mx-auto">♥</div><p className="mt-4 text-sm text-[var(--muted)]">Opening your private chat…</p></div></main>;
 
-  if (lockState === 'locked') return <main className="olv-shell grid min-h-screen place-items-center p-6"><section className="olv-card w-full max-w-sm p-8 text-center"><div className="text-4xl">🔒</div><h1 className="olv-serif mt-4 text-3xl">Chat Lock</h1><p className="mt-2 text-sm text-[var(--muted)]">Your conversation is tucked away.</p><input className="olv-input mt-6 text-center tracking-[.4em]" inputMode="numeric" maxLength={8} type="password" placeholder="PIN" value={unlock} onChange={(event) => setUnlock(event.target.value.replace(/\D/g, ''))}/>{error && <p className="mt-4 rounded-2xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}<button className="olv-primary mt-3 w-full" disabled={unlock.length < 4} onClick={async () => { try { await verifyChatLock(token, unlock); sessionStorage.setItem(unlockKey, '1'); setLockState('unlocked'); setUnlock(''); setError(''); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Incorrect PIN.'); } }}>Unlock</button><button className="mt-4 text-xs text-[var(--muted)]" onClick={() => onNavigate('/')}>Back home</button></section></main>;
+  if (lockState === 'locked') return <main className="olv-shell grid min-h-screen place-items-center p-6"><section className="olv-card w-full max-w-sm p-8 text-center"><div className="text-4xl">🔒</div><h1 className="olv-serif mt-4 text-3xl">Chat Lock</h1><p className="mt-2 text-sm text-[var(--muted)]">Your conversation is tucked away.</p><input className="olv-input mt-6 text-center tracking-[.4em]" inputMode="numeric" maxLength={8} type="password" placeholder="PIN" value={unlock} onChange={(event) => setUnlock(event.target.value.replace(/\D/g, ''))}/>{error && <p className="mt-4 rounded-2xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}<button className="olv-primary mt-3 w-full" disabled={unlock.length < 4} onClick={async () => { try { await verifyChatLock(token, unlock); setLockState('unlocked'); setUnlock(''); setError(''); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Incorrect PIN.'); } }}>Unlock</button><button className="mt-4 text-xs text-[var(--muted)]" onClick={() => onNavigate('/')}>Back home</button></section></main>;
 
   return <main className="min-h-screen px-3 py-4 pb-28 sm:px-8 sm:py-8 lg:pb-10">
     {viewer && <MediaViewer token={token} media={viewer} onClose={() => setViewer(null)}/>} 
@@ -503,7 +514,7 @@ export function ChatPage({ user, token, onNavigate }: { user: AuthenticatedUser;
       <header className="olv-card olv-chat-header mb-4 flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
         <button onClick={() => onNavigate('/')} className="text-sm font-black">← ANVIVV ♥</button>
         <div className="order-3 flex w-full items-center justify-center gap-3 sm:order-none sm:w-auto"><Avatar name={partnerName} photoUrl={partnerPhoto} token={token}/><div><div className="olv-serif text-lg leading-tight">{partnerName}</div><div className="flex items-center gap-1.5 text-[9px] uppercase tracking-[.14em] text-[var(--muted)]"><span className={`h-1.5 w-1.5 rounded-full ${partnerPresence.online ? 'bg-emerald-500 shadow-[0_0_0_3px_rgba(16,185,129,.12)]' : 'bg-black/20'}`}/>{presenceLabel(partnerPresence.online, partnerPresence.typing, partnerPresence.lastSeenAt)}</div></div></div>
-        <div className="flex items-center gap-2"><button className={`olv-chat-header-button ${searchOpen ? 'is-active' : ''}`} type="button" onClick={() => { setSearchOpen((value) => !value); if (searchOpen) setSearchText(''); }}>⌕ <span className="hidden sm:inline">Search</span></button><button className={`olv-chat-header-button ${mediaOpen ? 'is-active' : ''}`} type="button" onClick={() => setMediaOpen((value) => !value)}>▦ <span className="hidden sm:inline">Media</span></button>{chatLockEnabled ? <button className="olv-chat-header-button" onClick={() => { sessionStorage.removeItem(unlockKey); setLockState('locked'); }}>🔒 <span className="hidden sm:inline">Lock</span></button> : <button className="olv-chat-header-button" onClick={() => onNavigate('/settings')}>🔐 <span className="hidden sm:inline">Set lock</span></button>}</div>
+        <div className="flex items-center gap-2"><button className={`olv-chat-header-button ${searchOpen ? 'is-active' : ''}`} type="button" onClick={() => { setSearchOpen((value) => !value); if (searchOpen) setSearchText(''); }}>⌕ <span className="hidden sm:inline">Search</span></button><button className={`olv-chat-header-button ${mediaOpen ? 'is-active' : ''}`} type="button" onClick={() => setMediaOpen((value) => !value)}>▦ <span className="hidden sm:inline">Media</span></button>{chatLockEnabled ? <button className="olv-chat-header-button" onClick={() => { clearChatUnlock(); setMessages([]); setLockState('locked'); }}>🔒 <span className="hidden sm:inline">Lock</span></button> : <button className="olv-chat-header-button" onClick={() => onNavigate('/settings')}>🔐 <span className="hidden sm:inline">Set lock</span></button>}</div>
       </header>
 
       {searchOpen && <section className="olv-chat-search mb-4"><span>⌕</span><input autoFocus value={searchText} onChange={(event) => setSearchText(event.target.value)} placeholder="Search messages, names or shared files…"/><small>{searchText.trim() ? `${filteredMessages.length} found` : `${messages.length} messages`}</small><button type="button" onClick={() => { setSearchOpen(false); setSearchText(''); }}>×</button></section>}

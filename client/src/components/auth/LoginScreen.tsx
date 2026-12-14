@@ -1,7 +1,7 @@
 import { type FormEvent, useState } from 'react';
-import { forgotPassword, resetPassword } from '../../lib/api';
+import { resetPassword } from '../../lib/api';
 
-type Mode = 'login' | 'register' | 'forgot' | 'reset';
+type Mode = 'login' | 'register' | 'reset';
 
 export function LoginScreen({ isApiAvailable, onLogin, onRegister }: { isApiAvailable: boolean; onLogin: (email: string, password: string) => Promise<void>; onRegister: (name: string, email: string, password: string, inviteCode: string) => Promise<void> }) {
   const [mode, setMode] = useState<Mode>('login');
@@ -10,7 +10,7 @@ export function LoginScreen({ isApiAvailable, onLogin, onRegister }: { isApiAvai
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [inviteCode, setInviteCode] = useState('');
-  const [resetToken, setResetToken] = useState('');
+  const [recoveryCode, setRecoveryCode] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -35,17 +35,10 @@ export function LoginScreen({ isApiAvailable, onLogin, onRegister }: { isApiAvai
       } else if (mode === 'register') {
         if (password !== confirm) throw new Error('Passwords do not match.');
         await onRegister(name, email, password, inviteCode);
-      } else if (mode === 'forgot') {
-        const result = await forgotPassword(email);
-        setMessage(result.message);
-        if (result.resetToken) {
-          setResetToken(result.resetToken);
-          setMode('reset');
-          setMessage('Reset token prepared for local development. Set your new password below.');
-        }
       } else {
         if (password !== confirm) throw new Error('Passwords do not match.');
-        await resetPassword(resetToken, password);
+        await resetPassword(email, recoveryCode, password);
+        setRecoveryCode('');
         setMode('login');
         setMessage('Password reset successfully. You can now log in.');
         setPassword('');
@@ -59,7 +52,7 @@ export function LoginScreen({ isApiAvailable, onLogin, onRegister }: { isApiAvai
   }
 
   const title = mode === 'login' ? 'Open our world' : mode === 'register' ? 'Create your place' : 'Reset your password';
-  const buttonLabel = pending ? 'Working…' : mode === 'login' ? 'Enter our little world →' : mode === 'register' ? 'Create account →' : mode === 'forgot' ? 'Send reset request →' : 'Save new password →';
+  const buttonLabel = pending ? 'Working…' : mode === 'login' ? 'Enter our little world →' : mode === 'register' ? 'Create account →' : 'Save new password →';
 
   return <main className="olv-login min-h-screen overflow-hidden">
     <section className="olv-login-showcase">
@@ -104,11 +97,11 @@ export function LoginScreen({ isApiAvailable, onLogin, onRegister }: { isApiAvai
 
           {mode === 'register' && <div className="mt-7 grid gap-4 sm:grid-cols-2"><label className="olv-label">Name<input className="olv-input mt-2 normal-case tracking-normal" value={name} onChange={(event) => setName(event.target.value)} placeholder="VIV or ANVI" required/></label><label className="olv-label">Private invite code<input className="olv-input mt-2 normal-case tracking-normal" value={inviteCode} onChange={(event) => setInviteCode(event.target.value)} required type="password"/></label></div>}
 
-          {mode !== 'reset' && <label className="olv-label mt-5">Email<input className="olv-input mt-2 normal-case tracking-normal" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="your@email.com" required type="email"/></label>}
+          <label className="olv-label mt-5">Email<input className="olv-input mt-2 normal-case tracking-normal" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="your@email.com" required type="email"/></label>
 
-          {mode === 'reset' && <><label className="olv-label mt-7">Reset token<input className="olv-input mt-2 normal-case tracking-normal" value={resetToken} onChange={(event) => setResetToken(event.target.value)} required/></label><p className="mt-2 text-xs text-[var(--muted)]">This appears automatically in local development.</p></>}
+          {mode === 'reset' && <><label className="olv-label mt-5">Recovery code<input className="olv-input mt-2 normal-case tracking-normal" value={recoveryCode} onChange={(event) => setRecoveryCode(event.target.value)} autoComplete="off" required/></label><p className="mt-2 text-xs text-[var(--muted)]">The code you saved from Settings.</p></>}
 
-          {mode !== 'forgot' && <><label className="olv-label mt-5">{mode === 'reset' ? 'New password' : 'Password'}<input className="olv-input mt-2 normal-case tracking-normal" value={password} onChange={(event) => setPassword(event.target.value)} minLength={12} required type="password" placeholder="At least 12 characters"/></label>{(mode === 'register' || mode === 'reset') && <label className="olv-label mt-4">Confirm password<input className="olv-input mt-2 normal-case tracking-normal" value={confirm} onChange={(event) => setConfirm(event.target.value)} minLength={12} required type="password"/></label>}</>}
+          <><label className="olv-label mt-5">{mode === 'reset' ? 'New password' : 'Password'}<input className="olv-input mt-2 normal-case tracking-normal" value={password} onChange={(event) => setPassword(event.target.value)} minLength={12} required type="password" placeholder="At least 12 characters"/></label>{(mode === 'register' || mode === 'reset') && <label className="olv-label mt-4">Confirm password<input className="olv-input mt-2 normal-case tracking-normal" value={confirm} onChange={(event) => setConfirm(event.target.value)} minLength={12} required type="password"/></label>}</>
 
           {error && <p className="mt-4 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
           {message && <p className="mt-4 rounded-2xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">{message}</p>}
@@ -116,7 +109,7 @@ export function LoginScreen({ isApiAvailable, onLogin, onRegister }: { isApiAvai
 
           <button className="olv-primary mt-6 w-full py-4 text-sm" disabled={pending || !isApiAvailable}>{buttonLabel}</button>
 
-          <div className="mt-5 flex flex-wrap justify-center gap-x-5 gap-y-2 text-sm font-semibold text-[var(--accent)]">{mode === 'login' && <><button type="button" onClick={() => switchMode('forgot')}>Forgot password?</button><button type="button" onClick={() => switchMode('register')}>Create account</button></>}{mode !== 'login' && <button type="button" onClick={() => switchMode('login')}>← Back to login</button>}</div>
+          <div className="mt-5 flex flex-wrap justify-center gap-x-5 gap-y-2 text-sm font-semibold text-[var(--accent)]">{mode === 'login' && <><button type="button" onClick={() => switchMode('reset')}>Forgot password?</button><button type="button" onClick={() => switchMode('register')}>Create account</button></>}{mode !== 'login' && <button type="button" onClick={() => switchMode('login')}>← Back to login</button>}</div>
           <div className="mt-7 flex items-center gap-3 text-[10px] font-bold uppercase tracking-[.16em] text-[var(--muted)]"><span className="h-px flex-1 bg-[var(--line)]"/><span>Private by design</span><span className="h-px flex-1 bg-[var(--line)]"/></div>
           <p className="mt-3 text-center text-xs leading-5 text-[var(--muted)]">Passwords are securely hashed. Couple data is scoped server-side. Your world is not public.</p>
         </form>
